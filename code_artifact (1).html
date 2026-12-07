@@ -1,0 +1,2330 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام متابعة تسميع المخدومين</title>
+    <!-- استيراد خط القاهرة (Cairo) وتجوال (Tajawal) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- استيراد Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- استيراد مكتبة Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Cairo', 'Tajawal', 'sans-serif'],
+                    },
+                    colors: {
+                        navy: {
+                            50: '#f0f4f8',
+                            100: '#d9e2ec',
+                            200: '#bcccdc',
+                            300: '#9fb3c8',
+                            400: '#829ab1',
+                            500: '#627d98',
+                            600: '#486581',
+                            700: '#334e68',
+                            800: '#1e3a5f',
+                            900: '#0f2537',
+                            950: '#091724',
+                        },
+                        gold: {
+                            50: '#fdfbf7',
+                            100: '#fbf5e6',
+                            200: '#f5e6c4',
+                            300: '#edd196',
+                            400: '#e2b663',
+                            500: '#d49d3b',
+                            600: '#b87f28',
+                            700: '#946121',
+                            800: '#784e21',
+                            900: '#63411f',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Cairo', 'Tajawal', sans-serif;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        /* إزالة أسهم الأرقام الافتراضية من حقول الإدخال */
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+
+        /* توهج ذهبي لتمييز المخدوم المطلوب في البحث الشامل */
+        .golden-glow {
+            background: linear-gradient(90deg, rgba(212, 157, 59, 0.22) 0%, rgba(237, 209, 150, 0.35) 50%, rgba(212, 157, 59, 0.22) 100%);
+            box-shadow: inset 0 0 0 1.5px #d49d3b, 0 0 14px rgba(212, 157, 59, 0.35);
+            animation: pulseGlow 2s infinite ease-in-out;
+        }
+        .dark .golden-glow {
+            background: linear-gradient(90deg, rgba(226, 182, 99, 0.22) 0%, rgba(212, 157, 59, 0.32) 50%, rgba(226, 182, 99, 0.22) 100%);
+            box-shadow: inset 0 0 0 1.5px #e2b663, 0 0 16px rgba(226, 182, 99, 0.28);
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: inset 0 0 0 1.5px #d49d3b, 0 0 10px rgba(212, 157, 59, 0.25); }
+            50% { box-shadow: inset 0 0 0 1.5px #e2b663, 0 0 18px rgba(212, 157, 59, 0.5); }
+        }
+
+        /* تحسين أشرطة التمرير */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 10px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 37, 55, 0.05);
+            border-radius: 8px;
+        }
+        .dark ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #9fb3c8;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #627d98;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #334e68;
+        }
+
+        /* تنسيقات الطباعة */
+        @media print {
+            body {
+                background: white !important;
+                color: black !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .weeks-container {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                overflow: visible !important;
+                gap: 12px !important;
+            }
+            .week-card {
+                width: 31% !important;
+                min-width: auto !important;
+                break-inside: avoid;
+                border: 1px solid #ccc !important;
+                box-shadow: none !important;
+                margin-bottom: 12px !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-navy-950 dark:text-slate-100 min-h-screen flex flex-col">
+
+    <!-- حقل إدخال ملف مخفي لاستيراد نسخة احتياطية JSON -->
+    <input type="file" id="json-import-input" accept=".json,application/json" class="hidden" onchange="handleImportJSONFile(event)">
+
+    <!-- حاوية الإشعارات العائمة (Toast Notifications) -->
+    <div id="toast-container" class="fixed bottom-5 left-5 z-50 flex flex-col gap-2 pointer-events-none no-print max-w-sm w-full px-4 sm:px-0"></div>
+
+    <!-- نافذة التأكيد المخصصة -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-4 no-print">
+        <div class="bg-white dark:bg-navy-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-navy-700">
+            <div class="flex items-center gap-3 text-amber-600 dark:text-gold-400 mb-3">
+                <div class="p-2.5 bg-amber-100 dark:bg-gold-900/30 rounded-xl">
+                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                </div>
+                <h3 id="modal-title" class="text-lg font-bold text-navy-900 dark:text-white">تأكيد الإجراء</h3>
+            </div>
+            <p id="modal-message" class="text-slate-600 dark:text-slate-300 text-sm leading-relaxed mb-6"></p>
+            <div class="flex items-center justify-end gap-3">
+                <button id="modal-cancel-btn" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 transition-colors cursor-pointer">
+                    إلغاء
+                </button>
+                <button id="modal-confirm-btn" class="px-5 py-2 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow-sm transition-colors cursor-pointer">
+                    تأكيد
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة معاينة وتأكيد استيراد ملف JSON -->
+    <div id="import-preview-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4 no-print">
+        <div class="bg-white dark:bg-navy-900 rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 dark:border-navy-700">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2.5 rounded-xl bg-gold-100 dark:bg-gold-900/30 text-gold-600 dark:text-gold-400">
+                        <i data-lucide="database-backup" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-bold text-navy-900 dark:text-white">معاينة النسخة الاحتياطية (JSON)</h3>
+                        <p id="import-file-meta" class="text-xs text-slate-500 dark:text-slate-400"></p>
+                    </div>
+                </div>
+                <button onclick="closeImportPreviewModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div id="import-preview-content" class="space-y-3 bg-slate-50 dark:bg-navy-950/70 p-4 rounded-xl border border-slate-200 dark:border-navy-800 mb-5 text-sm">
+                <!-- يتم ملء ملخص الفصول والمخدومين والأسابيع هنا -->
+            </div>
+
+            <p class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 p-3 rounded-xl border border-amber-200 dark:border-amber-800/50 mb-5">
+                سيتم استبدال البيانات الحالية في هذا المتصفح بمحتوى ملف النسخة الاحتياطية المحدد وتحديث الواجهة فوراً.
+            </p>
+
+            <div class="flex items-center justify-end gap-3">
+                <button onclick="closeImportPreviewModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 cursor-pointer">
+                    إلغاء
+                </button>
+                <button id="confirm-import-json-btn" class="px-5 py-2 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm flex items-center gap-2 cursor-pointer">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                    <span>استعادة البيانات الآن</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة تعديل بيانات فصل (الاسم والوصف) -->
+    <div id="edit-class-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-4 no-print">
+        <div class="bg-white dark:bg-navy-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-navy-700">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="folder-edit" class="w-5 h-5 text-gold-500"></i>
+                    تعديل بيانات الفصل
+                </h3>
+                <button onclick="closeEditClassModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="space-y-3 mb-5">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">اسم الفصل</label>
+                    <input type="text" id="edit-class-name-input" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-gold-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">الوصف / النطاق الزمني</label>
+                    <input type="text" id="edit-class-subtitle-input" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm focus:outline-none focus:ring-2 focus:ring-gold-500">
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-3">
+                <button onclick="closeEditClassModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 cursor-pointer">
+                    إلغاء
+                </button>
+                <button id="save-edit-class-btn" class="px-5 py-2 rounded-xl text-sm font-bold bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-400 text-white dark:text-navy-950 shadow-sm cursor-pointer">
+                    حفظ التعديلات
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة إضافة فصل جديد -->
+    <div id="add-class-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-4 no-print">
+        <div class="bg-white dark:bg-navy-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-navy-700">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="folder-plus" class="w-5 h-5 text-gold-500"></i>
+                    إضافة فصل جديد
+                </h3>
+                <button onclick="closeAddClassModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="handleCreateNewClass(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">اسم الفصل الجديد</label>
+                    <input type="text" id="new-class-name-input" required placeholder="مثال: فصل تلاتة" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-gold-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">الوصف المختصر</label>
+                    <input type="text" id="new-class-subtitle-input" placeholder="مثال: الأسبوع الثامن ← الرابع عشر (صفحات 52 - 58)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm focus:outline-none focus:ring-2 focus:ring-gold-500">
+                </div>
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" onclick="closeAddClassModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 cursor-pointer">
+                        إلغاء
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-400 text-white dark:text-navy-950 shadow-sm cursor-pointer">
+                        إنشاء الفصل
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- نافذة إدراج أسبوع برقم محدد (ترتيب زمني تلقائي) -->
+    <div id="insert-week-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-4 no-print">
+        <div class="bg-white dark:bg-navy-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-navy-700">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="calendar-plus" class="w-5 h-5 text-gold-500"></i>
+                    إدراج أسبوع برقم محدد
+                </h3>
+                <button onclick="closeInsertWeekModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">سيتم إدراج الأسبوع في ترتيبه الزمني الصحيح تلقائياً بين الأسابيع.</p>
+            <form onsubmit="handleInsertWeekByNumber(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">رقم الأسبوع (مثال: 7 أو 15)</label>
+                    <input type="text" inputmode="numeric" id="insert-week-number-input" required placeholder="أدخل رقم الأسبوع..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-gold-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">رقم الصفحة (اختياري - يُستنتج تلقائياً)</label>
+                    <input type="text" inputmode="numeric" id="insert-week-page-input" placeholder="مثال: 51 أو 59" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm focus:outline-none focus:ring-2 focus:ring-gold-500">
+                </div>
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" onclick="closeInsertWeekModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 cursor-pointer">
+                        إلغاء
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-400 text-white dark:text-navy-950 shadow-sm cursor-pointer">
+                        إدراج وترتيب
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- نافذة تعديل اسم مخدوم -->
+    <div id="edit-student-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-4 no-print">
+        <div class="bg-white dark:bg-navy-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-navy-700">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="user-pen" class="w-5 h-5 text-gold-500"></i>
+                    تعديل اسم المخدوم
+                </h3>
+                <button onclick="closeEditStudentModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">سيتم تحديث الاسم تلقائياً في كافة الأسابيع المسجل بها داخل الفصل.</p>
+            <input type="text" id="edit-student-input" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-navy-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-gold-500 mb-5">
+            <div class="flex items-center justify-end gap-3">
+                <button onclick="closeEditStudentModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 cursor-pointer">
+                    إلغاء
+                </button>
+                <button id="save-edit-student-btn" class="px-5 py-2 rounded-xl text-sm font-semibold bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-400 text-white dark:text-navy-950 shadow-sm cursor-pointer">
+                    حفظ التعديلات
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- الشريط العلوي الثابت (Header) -->
+    <header class="bg-navy-900 dark:bg-navy-950 text-white border-b border-navy-800 shadow-lg sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <!-- العنوان والتنقل السريع بين الفصول والواجهة الرئيسية -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <button onclick="goToHome()" class="flex items-center gap-3 text-right group cursor-pointer">
+                        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 flex items-center justify-center text-navy-950 shadow-md shrink-0 group-hover:scale-105 transition-transform">
+                            <i data-lucide="book-open-check" class="w-6 h-6 stroke-[2.2]"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">نظام متابعة تسميع المخدومين</h1>
+                                <span class="hidden sm:inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-300 border border-gold-500/30">متابعة غير المسمّعين</span>
+                            </div>
+                            <p id="header-subtitle" class="text-xs text-navy-200">الواجهة الرئيسية • فصل واحد &amp; فصل اتنين</p>
+                        </div>
+                    </button>
+
+                    <!-- شريط تبديل سريع بين الواجهة الرئيسية والفصول -->
+                    <div id="quick-class-switcher" class="flex items-center gap-1.5 bg-navy-950/70 p-1 rounded-xl border border-navy-700/80 no-print">
+                        <!-- يتم توليده ديناميكياً -->
+                    </div>
+                </div>
+
+                <!-- أزرار النسخ الاحتياطي JSON والتصدير والمظهر -->
+                <div class="flex flex-wrap items-center gap-2 no-print">
+                    <button onclick="exportBackupJSON()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer" title="تصدير نسخة احتياطية كاملة بصيغة JSON">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>تصدير JSON</span>
+                    </button>
+
+                    <button onclick="triggerImportJSON()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 text-gold-300 border border-gold-500/30 text-xs sm:text-sm font-bold transition-all cursor-pointer" title="استيراد نسخة احتياطية من ملف JSON">
+                        <i data-lucide="upload" class="w-4 h-4"></i>
+                        <span>استيراد JSON</span>
+                    </button>
+
+                    <button id="export-csv-header-btn" onclick="exportCurrentClassCSV()" class="hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer" title="تصدير ملف Excel CSV">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Excel</span>
+                    </button>
+
+                    <button id="print-header-btn" onclick="window.print()" class="hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 text-slate-100 border border-navy-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer" title="طباعة أو حفظ كـ PDF">
+                        <i data-lucide="printer" class="w-4 h-4 text-gold-400"></i>
+                        <span class="hidden md:inline">طباعة</span>
+                    </button>
+
+                    <button onclick="toggleTheme()" class="p-2 rounded-xl bg-navy-800 hover:bg-navy-700 text-gold-400 border border-navy-700 transition-all cursor-pointer" title="تبديل الوضع الليلي / النهاري">
+                        <i id="theme-icon-sun" data-lucide="sun" class="w-5 h-5 hidden"></i>
+                        <i id="theme-icon-moon" data-lucide="moon" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- المحتوى الرئيسي -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- ========================================================= -->
+        <!-- الواجهة الرئيسية (HOME DASHBOARD)                        -->
+        <!-- ========================================================= -->
+        <section id="home-dashboard" class="space-y-6">
+            <!-- بطاقة الترحيب والنسخ الاحتياطي السريع للهاتف والكمبيوتر -->
+            <div class="bg-gradient-to-l from-navy-900 via-navy-800 to-navy-900 dark:from-navy-900 dark:to-navy-950 text-white rounded-3xl p-5 sm:p-6 border border-navy-700 shadow-lg">
+                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+                    <div class="space-y-1.5">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold-500/15 border border-gold-400/30 text-gold-300 text-xs font-bold">
+                            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                            <span>لوحة المتابعة الرئيسية • فصل واحد &amp; فصل اتنين</span>
+                        </div>
+                        <h2 class="text-xl sm:text-2xl font-extrabold">متابعة التسميع الأسبوعي ونسب الالتزام</h2>
+                        <p class="text-xs sm:text-sm text-navy-200 max-w-2xl leading-relaxed">
+                            الأسماء المسجلة تحت كل أسبوع تمثل <strong class="text-gold-300">المخدومين الذين لم يسمّعوا</strong> في ذلك الأسبوع. يمكنك التنقل بين الفصول، البحث عن أي مخدوم، أو نقل بياناتك بسهولة بين الهاتف والكمبيوتر عبر ملف <strong class="text-gold-300">JSON</strong>.
+                        </p>
+                    </div>
+
+                    <!-- أزرار تصدير واستيراد JSON البارزة -->
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0 no-print">
+                        <button onclick="exportBackupJSON()" class="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-extrabold text-xs sm:text-sm shadow-md transition-all cursor-pointer">
+                            <i data-lucide="file-json" class="w-4 h-4"></i>
+                            <span>تصدير نسخة احتياطية JSON</span>
+                        </button>
+                        <button onclick="triggerImportJSON()" class="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                            <i data-lucide="folder-up" class="w-4 h-4 text-gold-300"></i>
+                            <span>استيراد ملف JSON</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- إحصائيات عامة مجمعة لكلا الفصلين -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div class="bg-white dark:bg-navy-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-navy-800 shadow-sm flex items-center gap-3.5">
+                    <div class="w-12 h-12 rounded-2xl bg-navy-100 dark:bg-navy-800 text-navy-800 dark:text-gold-400 flex items-center justify-center shrink-0">
+                        <i data-lucide="users" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">إجمالي المخدومين</p>
+                        <p id="home-stat-students" class="text-xl sm:text-2xl font-extrabold text-navy-900 dark:text-white mt-0.5">42</p>
+                    </div>
+                </div>
+
+                <div class="bg-white dark:bg-navy-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-navy-800 shadow-sm flex items-center gap-3.5">
+                    <div class="w-12 h-12 rounded-2xl bg-gold-100 dark:bg-gold-900/30 text-gold-700 dark:text-gold-400 flex items-center justify-center shrink-0">
+                        <i data-lucide="layers" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">عدد الفصول النشطة</p>
+                        <p id="home-stat-classes" class="text-xl sm:text-2xl font-extrabold text-navy-900 dark:text-white mt-0.5">2</p>
+                    </div>
+                </div>
+
+                <div class="bg-white dark:bg-navy-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-navy-800 shadow-sm flex items-center gap-3.5">
+                    <div class="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <i data-lucide="badge-check" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">نسبة الالتزام العامة</p>
+                        <p id="home-stat-commitment" class="text-xl sm:text-2xl font-extrabold text-navy-900 dark:text-white mt-0.5">0%</p>
+                    </div>
+                </div>
+
+                <div class="bg-white dark:bg-navy-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-navy-800 shadow-sm flex items-center gap-3.5">
+                    <div class="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                        <i data-lucide="user-x" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">متوسط عدم التسميع</p>
+                        <p id="home-stat-avg-nonreciters" class="text-xl sm:text-2xl font-extrabold text-navy-900 dark:text-white mt-0.5">0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- شريط عنوان الفصول وزر إضافة فصل جديد -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <h3 class="text-lg font-extrabold text-navy-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="layout-grid" class="w-5 h-5 text-gold-500"></i>
+                    <span>الفصول الدراسية / المجموعات</span>
+                </h3>
+                <button onclick="openAddClassModal()" class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-navy-900 hover:bg-slate-100 dark:hover:bg-navy-800 text-navy-900 dark:text-gold-300 border border-slate-200 dark:border-navy-700 text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer no-print">
+                    <i data-lucide="plus-circle" class="w-4 h-4 text-gold-500"></i>
+                    <span>+ إضافة فصل جديد</span>
+                </button>
+            </div>
+
+            <!-- بطاقات الفصول (فصل واحد وفصل اتنين جنباً إلى جنب) -->
+            <div id="home-classes-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- يتم توليد بطاقات الفصول ديناميكياً -->
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- واجهة إدارة الفصل التفصيلية (CLASS VIEW)                -->
+        <!-- ========================================================= -->
+        <section id="class-workspace" class="hidden space-y-5">
+
+            <!-- شريط معلومات الفصل الحالي وأزرار العودة والترتيب -->
+            <div class="bg-white dark:bg-navy-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-navy-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5">
+                    <button onclick="goToHome()" class="p-2.5 rounded-xl bg-slate-100 dark:bg-navy-800 hover:bg-gold-100 dark:hover:bg-gold-900/30 text-navy-900 dark:text-gold-300 transition-colors cursor-pointer no-print" title="العودة للواجهة الرئيسية">
+                        <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                    </button>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 id="active-class-title" class="text-lg sm:text-xl font-extrabold text-navy-900 dark:text-white">فصل واحد</h2>
+                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300">قوائم غير المسمّعين</span>
+                        </div>
+                        <p id="active-class-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+                    </div>
+                </div>
+
+                <!-- مؤشرات الفصل السريعة -->
+                <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+                    <div class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
+                        <span class="text-slate-500 dark:text-slate-400">المخدومون:</span>
+                        <span id="class-kpi-students" class="text-navy-900 dark:text-white mr-1">21</span>
+                    </div>
+                    <div class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
+                        <span class="text-slate-500 dark:text-slate-400">الأسابيع:</span>
+                        <span id="class-kpi-weeks" class="text-navy-900 dark:text-white mr-1">7</span>
+                    </div>
+                    <div class="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300">
+                        <span>الالتزام:</span>
+                        <span id="class-kpi-commitment" class="mr-1">0%</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- تبويبات الفصل -->
+            <nav class="bg-white dark:bg-navy-900 p-1.5 rounded-2xl border border-slate-200 dark:border-navy-800 shadow-sm flex flex-wrap sm:flex-nowrap gap-1.5 no-print">
+                <button onclick="switchClassTab('weeks')" id="class-tab-weeks" class="class-tab-btn flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-bold transition-all cursor-pointer bg-navy-900 text-white dark:bg-gold-500 dark:text-navy-950 shadow-sm">
+                    <i data-lucide="columns-3" class="w-4 h-4"></i>
+                    <span>متابعة الأسابيع</span>
+                </button>
+                <button onclick="switchClassTab('students')" id="class-tab-students" class="class-tab-btn flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 transition-all cursor-pointer">
+                    <i data-lucide="users-round" class="w-4 h-4"></i>
+                    <span>قائمة المخدومين</span>
+                    <span id="badge-class-students" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 dark:bg-navy-700 text-slate-700 dark:text-slate-200">21</span>
+                </button>
+                <button onclick="switchClassTab('reports')" id="class-tab-reports" class="class-tab-btn flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-navy-800 transition-all cursor-pointer">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                    <span>تقارير التسميع</span>
+                </button>
+            </nav>
+
+            <!-- ===================================================== -->
+            <!-- تبويب 1: متابعة الأسابيع والبحث الشامل وإضافة الأسابيع -->
+            <!-- ===================================================== -->
+            <div id="class-view-weeks" class="space-y-4">
+
+                <!-- شريط البحث الشامل عن مخدوم معين وأزرار إضافة / إدراج الأسابيع -->
+                <div class="bg-white dark:bg-navy-900 p-4 rounded-2xl border border-slate-200 dark:border-navy-800 shadow-sm space-y-3 no-print">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <!-- حقل البحث الشامل مع اقتراحات تلقائية -->
+                        <div class="relative flex-1 max-w-xl">
+                            <div class="relative flex items-center">
+                                <i data-lucide="search" class="w-4 h-4 text-gold-500 absolute right-3.5 pointer-events-none"></i>
+                                <input type="text"
+                                    id="global-student-search"
+                                    oninput="handleGlobalStudentSearch(this.value)"
+                                    onfocus="handleGlobalStudentSearch(this.value)"
+                                    placeholder="ابحث عن اسم مخدوم لتمييزه في الأسابيع التي لم يسمّع فيها..."
+                                    class="w-full pr-10 pl-20 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm font-semibold text-navy-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-gold-500">
+                                <button id="clear-global-search-btn" onclick="clearGlobalSearch()" class="hidden absolute left-2.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-500 hover:text-red-600 hover:bg-slate-200/70 dark:hover:bg-navy-800 cursor-pointer">
+                                    مسح
+                                </button>
+                            </div>
+
+                            <!-- قائمة الاقتراحات التلقائية -->
+                            <div id="global-search-suggestions" class="hidden absolute right-0 left-0 top-[calc(100%+6px)] z-40 bg-white dark:bg-navy-900 rounded-xl shadow-2xl border border-slate-200 dark:border-navy-700 max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-navy-800">
+                                <!-- يتم ملؤها ديناميكياً -->
+                            </div>
+                        </div>
+
+                        <!-- أزرار إضافة أسبوع جديد وإدراج أسبوع برقم -->
+                        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                            <button onclick="openInsertWeekModal()" class="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-navy-800 hover:bg-slate-200 dark:hover:bg-navy-700 text-navy-900 dark:text-gold-300 border border-slate-200 dark:border-navy-700 font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                                <i data-lucide="calendar-plus" class="w-4 h-4 text-gold-500"></i>
+                                <span>إدراج أسبوع برقم...</span>
+                            </button>
+                            <button onclick="addNextWeekChronologically()" class="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-l from-navy-900 to-navy-800 hover:from-navy-800 hover:to-navy-700 dark:from-gold-600 dark:to-gold-500 dark:hover:from-gold-500 dark:hover:to-gold-400 text-white dark:text-navy-950 font-extrabold text-xs sm:text-sm shadow-md transition-all cursor-pointer">
+                                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                                <span>+ إضافة أسبوع جديد</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- بطاقة ملخص فورية عند البحث عن مخدوم معين -->
+                    <div id="student-search-summary-card" class="hidden bg-amber-50/80 dark:bg-gold-950/25 border border-gold-400/50 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-gold-500/20 text-gold-700 dark:text-gold-300 flex items-center justify-center font-extrabold">
+                                <i data-lucide="user-search" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span id="searched-student-name" class="text-sm sm:text-base font-extrabold text-navy-900 dark:text-gold-300"></span>
+                                    <span id="searched-student-rate-badge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300"></span>
+                                </div>
+                                <p id="searched-student-details" class="text-xs text-slate-600 dark:text-slate-300 mt-0.5"></p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button id="toggle-nonrecited-only-btn" onclick="toggleShowOnlyNonRecitedWeeks()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-navy-900 text-navy-900 dark:text-gold-300 border border-gold-400/60 hover:bg-gold-50 dark:hover:bg-navy-800 transition-colors cursor-pointer">
+                                <i data-lucide="filter" class="w-3.5 h-3.5"></i>
+                                <span id="filter-nonrecited-label">إظهار أسابيع عدم التسميع فقط</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- حاوية أعمدة الأسابيع بتمرير أفقي سلس -->
+                <div id="weeks-container" class="weeks-container flex items-start gap-4 overflow-x-auto pb-6 pt-1 snap-x">
+                    <!-- يتم توليد أعمدة الأسابيع ديناميكياً -->
+                </div>
+            </div>
+
+            <!-- ===================================================== -->
+            <!-- تبويب 2: قائمة المخدومين داخل الفصل                   -->
+            <!-- ===================================================== -->
+            <div id="class-view-students" class="hidden space-y-5">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    <!-- إضافة مخدوم جديد للفصل -->
+                    <div class="bg-white dark:bg-navy-900 rounded-2xl p-5 border border-slate-200 dark:border-navy-800 shadow-sm h-fit">
+                        <h3 class="text-base font-bold text-navy-900 dark:text-white flex items-center gap-2 mb-4">
+                            <div class="p-2 rounded-xl bg-gold-100 dark:bg-gold-900/30 text-gold-600 dark:text-gold-400">
+                                <i data-lucide="user-plus" class="w-5 h-5"></i>
+                            </div>
+                            إضافة مخدوم جديد إلى الفصل
+                        </h3>
+                        <form onsubmit="handleAddStudentToClass(event)" class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">اسم المخدوم</label>
+                                <input type="text" id="new-class-student-name" required placeholder="مثال: بيشوى سامى..." class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-navy-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-gold-500">
+                            </div>
+                            <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-400 text-white dark:text-navy-950 font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer">
+                                <i data-lucide="plus" class="w-4 h-4"></i>
+                                <span>إضافة إلى قائمة الفصل</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- جدول المخدومين -->
+                    <div class="lg:col-span-2 bg-white dark:bg-navy-900 rounded-2xl border border-slate-200 dark:border-navy-800 shadow-sm overflow-hidden">
+                        <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-navy-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <h3 class="text-base font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                                <i data-lucide="list-checks" class="w-5 h-5 text-gold-500"></i>
+                                قائمة مخدومي الفصل
+                            </h3>
+                            <div class="relative w-full sm:w-64">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="search-class-students" oninput="renderClassStudentsTab()" placeholder="ابحث عن اسم مخدوم..." class="w-full pr-10 pl-4 py-2 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-sm focus:outline-none focus:ring-2 focus:ring-gold-500">
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-right border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 dark:bg-navy-950/60 text-slate-500 dark:text-slate-400 text-xs font-bold border-b border-slate-200 dark:border-navy-800">
+                                        <th class="py-3 px-4 w-12 text-center">#</th>
+                                        <th class="py-3 px-4">اسم المخدوم</th>
+                                        <th class="py-3 px-4 text-center">أسابيع التسميع</th>
+                                        <th class="py-3 px-4">أسابيع لم يسمّع فيها</th>
+                                        <th class="py-3 px-4 text-center w-24">إجراءات</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="class-students-tbody" class="divide-y divide-slate-100 dark:divide-navy-800 text-sm">
+                                    <!-- يتم ملؤها ديناميكياً -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===================================================== -->
+            <!-- تبويب 3: تقارير التسميع ونسب الالتزام                  -->
+            <!-- ===================================================== -->
+            <div id="class-view-reports" class="hidden space-y-5">
+                <div class="bg-white dark:bg-navy-900 rounded-2xl border border-slate-200 dark:border-navy-800 shadow-sm overflow-hidden">
+                    <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-navy-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div>
+                            <h3 class="text-base sm:text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                                <i data-lucide="pie-chart" class="w-5 h-5 text-gold-500"></i>
+                                تقرير نسب الالتزام بالتسميع
+                            </h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">الأسبوع الذي لا يظهر فيه اسم المخدوم يُحتسب أنه سمّع (✓)، والذي يظهر فيه يُحتسب لم يسمّع (✗)</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <div class="inline-flex rounded-xl bg-slate-100 dark:bg-navy-950 p-1 border border-slate-200 dark:border-navy-800">
+                                <button onclick="setReportFilter('all')" id="report-filter-all" class="report-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-navy-800 text-navy-900 dark:text-white shadow-sm transition-all cursor-pointer">
+                                    الكل
+                                </button>
+                                <button onclick="setReportFilter('followup')" id="report-filter-followup" class="report-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-navy-900 dark:hover:text-white transition-all cursor-pointer">
+                                    يحتاج متابعة
+                                </button>
+                                <button onclick="setReportFilter('full')" id="report-filter-full" class="report-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-navy-900 dark:hover:text-white transition-all cursor-pointer">
+                                    التزام كامل (100%)
+                                </button>
+                            </div>
+
+                            <div class="relative w-full sm:w-52">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="search-report-students" oninput="renderClassReportsTab()" placeholder="بحث بالاسم..." class="w-full pr-9 pl-3 py-1.5 rounded-xl border border-slate-300 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-xs focus:outline-none focus:ring-2 focus:ring-gold-500">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-right border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 dark:bg-navy-950/60 text-slate-600 dark:text-slate-300 text-xs font-bold border-b border-slate-200 dark:border-navy-800">
+                                    <th class="py-3.5 px-4 w-12 text-center">#</th>
+                                    <th class="py-3.5 px-4">اسم المخدوم</th>
+                                    <th class="py-3.5 px-4 text-center">مرات التسميع</th>
+                                    <th class="py-3.5 px-4 w-48">نسبة الالتزام</th>
+                                    <th class="py-3.5 px-4">الأسابيع التي لم يسمّع فيها</th>
+                                </tr>
+                            </thead>
+                            <tbody id="class-reports-tbody" class="divide-y divide-slate-100 dark:divide-navy-800 text-sm">
+                                <!-- يتم ملؤها ديناميكياً -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- تذييل الصفحة -->
+    <footer class="bg-white dark:bg-navy-950 border-t border-slate-200 dark:border-navy-800 py-4 mt-auto no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <p>نظام متابعة تسميع المخدومين • يتم حفظ كافة التعديلات تلقائياً في المتصفح</p>
+            <p class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                <span>الحفظ التلقائي نشط</span>
+            </p>
+        </div>
+    </footer>
+
+    <script>
+        // =====================================================================
+        // 1. البيانات الأولية المطابقة لشيتي Excel (فصل واحد وفصل اتنين)
+        // =====================================================================
+        const GROUP1_STORAGE_KEY = 'recitation_tracker_group1_v1';
+        const GROUP2_STORAGE_KEY = 'recitation_tracker_group2_v1';
+        const THEME_STORAGE_KEY = 'recitation_tracker_theme_v1';
+        const BACKUP_BUNDLE_KEY = 'recitation_tracker_bundle_v1';
+
+        const CLASS_1_DEFAULT = {
+            id: 'class-1',
+            storageKey: GROUP1_STORAGE_KEY,
+            name: 'فصل واحد',
+            subtitle: 'الأسبوع الثامن ← الرابع عشر (صفحات 52 - 58)',
+            students: [
+                "ابانوب رومانى", "اانجيلوس اشرف", "بولا رومانى", "بيشوى عماد",
+                "بيشوى ميلاد", "تادرس جرجس", "توماس زكى", "جرجس عونى",
+                "جرجس موسى", "شنوده حارس", "شنوده حليم", "فلتاؤس كامل",
+                "فيلوباتير جرجس", "فيلوباتير صبرى", "كاراس صبرى", "كاراس مرقص",
+                "كيفن اسحاق", "مارك رفعت", "ملاك خيرى", "مينا وائل", "يوسف رومانى"
+            ],
+            weeks: [
+                { id: 'c1-w8', weekNumber: 8, title: 'الأسبوع الثامن', page: 52, nonReciters: ["بيشوى ميلاد", "توماس زكى", "كيفن اسحاق"] },
+                { id: 'c1-w9', weekNumber: 9, title: 'الأسبوع التاسع', page: 53, nonReciters: ["يوسف رومانى"] },
+                { id: 'c1-w10', weekNumber: 10, title: 'الأسبوع العاشر', page: 54, nonReciters: ["بيشوى ميلاد", "توماس زكى", "جرجس موسى", "شنوده حليم", "كيفن اسحاق", "مينا وائل"] },
+                { id: 'c1-w11', weekNumber: 11, title: 'الأسبوع الحادي عشر', page: 55, nonReciters: ["شنوده حليم", "مينا وائل", "يوسف رومانى"] },
+                { id: 'c1-w12', weekNumber: 12, title: 'الأسبوع الثاني عشر', page: 56, nonReciters: ["بيشوى ميلاد", "توماس زكى", "جرجس موسى", "فيلوباتير جرجس", "كيفن اسحاق", "مينا وائل"] },
+                { id: 'c1-w13', weekNumber: 13, title: 'الأسبوع الثالث عشر', page: 57, nonReciters: ["بيشوى ميلاد", "كيفن اسحاق"] },
+                { id: 'c1-w14', weekNumber: 14, title: 'الأسبوع الرابع عشر', page: 58, nonReciters: [] }
+            ]
+        };
+
+        const CLASS_2_DEFAULT = {
+            id: 'class-2',
+            storageKey: GROUP2_STORAGE_KEY,
+            name: 'فصل اتنين',
+            subtitle: 'الأسبوع الثامن ← الرابع عشر (صفحات 52 - 58)',
+            students: [
+                "انطون تامر", "بافلى بطرس", "بافلى شنوده", "بولا تامر",
+                "توماس هانى", "جاستين نجيب", "جوستاف ابانوب", "جوناثان رومانى",
+                "روبرت رومانى", "شنوده ملاك", "فليمون يونان", "كاراس ملاك",
+                "كاراس هانى", "كاراس يونان", "كرياكوس وحيد", "كيرلس عزيز",
+                "ماثيو وسيم", "مارك عزت", "يوساب ملاك", "يوسف بيتر", "يوسف فريد"
+            ],
+            weeks: [
+                { id: 'c2-w8', weekNumber: 8, title: 'الأسبوع الثامن', page: 52, nonReciters: ["جوستاف ابانوب", "كاراس يونان"] },
+                { id: 'c2-w9', weekNumber: 9, title: 'الأسبوع التاسع', page: 53, nonReciters: ["كرياكوس وحيد", "يوسف فريد"] },
+                { id: 'c2-w10', weekNumber: 10, title: 'الأسبوع العاشر', page: 54, nonReciters: ["كرياكوس وحيد"] },
+                { id: 'c2-w11', weekNumber: 11, title: 'الأسبوع الحادي عشر', page: 55, nonReciters: [] },
+                { id: 'c2-w12', weekNumber: 12, title: 'الأسبوع الثاني عشر', page: 56, nonReciters: ["بافلى بطرس", "كرياكوس وحيد"] },
+                { id: 'c2-w13', weekNumber: 13, title: 'الأسبوع الثالث عشر', page: 57, nonReciters: ["توماس هانى", "جوستاف ابانوب"] },
+                { id: 'c2-w14', weekNumber: 14, title: 'الأسبوع الرابع عشر', page: 58, nonReciters: [] }
+            ]
+        };
+
+        const ARABIC_ORDINALS = {
+            1: 'الأول', 2: 'الثاني', 3: 'الثالث', 4: 'الرابع', 5: 'الخامس',
+            6: 'السادس', 7: 'السابع', 8: 'الثامن', 9: 'التاسع', 10: 'العاشر',
+            11: 'الحادي عشر', 12: 'الثاني عشر', 13: 'الثالث عشر', 14: 'الرابع عشر',
+            15: 'الخامس عشر', 16: 'السادس عشر', 17: 'السابع عشر', 18: 'الثامن عشر',
+            19: 'التاسع عشر', 20: 'العشرون', 21: 'الحادي والعشرون', 22: 'الثاني والعشرون',
+            23: 'الثالث والعشرون', 24: 'الرابع والعشرون', 25: 'الخامس والعشرون',
+            26: 'السادس والعشرون', 27: 'السابع والعشرون', 28: 'الثامن والعشرون',
+            29: 'التاسع والعشرون', 30: 'الثلاثون'
+        };
+
+        function getWeekTitleByNumber(num) {
+            const n = parseInt(num, 10);
+            if (!isNaN(n) && ARABIC_ORDINALS[n]) {
+                return `الأسبوع ${ARABIC_ORDINALS[n]}`;
+            }
+            return `الأسبوع رقم ${num}`;
+        }
+
+        // حالة التطبيق العامة
+        let appState = {
+            viewMode: 'home', // 'home' | 'class'
+            activeClassId: null,
+            activeClassTab: 'weeks', // 'weeks' | 'students' | 'reports'
+            reportFilter: 'all', // 'all' | 'followup' | 'full'
+            classes: [],
+            openDropdownWeekId: null,
+            dropdownSearchQuery: '',
+            searchedStudent: '',
+            showOnlyNonRecitedWeeks: false,
+            pendingImportPayload: null,
+            editingClassId: null,
+            editingStudentName: null
+        };
+
+        // =====================================================================
+        // 2. التهيئة وحفظ البيانات وإدارة المظهر
+        // =====================================================================
+        function initApp() {
+            loadTheme();
+            loadAllClasses();
+            renderQuickClassSwitcher();
+            renderHomeDashboard();
+            lucide.createIcons();
+
+            // إغلاق القوائم المنسدلة واقتراحات البحث عند النقر خارجها
+            document.addEventListener('click', (e) => {
+                if (!e.target.closest('.week-dropdown-wrapper') && appState.openDropdownWeekId !== null) {
+                    appState.openDropdownWeekId = null;
+                    appState.dropdownSearchQuery = '';
+                    renderWeeksView();
+                }
+                if (!e.target.closest('#global-student-search') && !e.target.closest('#global-search-suggestions')) {
+                    const suggBox = document.getElementById('global-search-suggestions');
+                    if (suggBox) suggBox.classList.add('hidden');
+                }
+            });
+        }
+
+        function createDefaultClasses() {
+            return [
+                JSON.parse(JSON.stringify(CLASS_1_DEFAULT)),
+                JSON.parse(JSON.stringify(CLASS_2_DEFAULT))
+            ];
+        }
+
+        function loadAllClasses() {
+            try {
+                const bundleRaw = localStorage.getItem(BACKUP_BUNDLE_KEY);
+                if (bundleRaw) {
+                    const bundle = JSON.parse(bundleRaw);
+                    if (Array.isArray(bundle.classes) && bundle.classes.length > 0) {
+                        appState.classes = bundle.classes.map(normalizeClassObj);
+                        syncIndividualClassKeys();
+                        return;
+                    }
+                }
+
+                // قراءة مفاتيح الفصلين الفردية إن وجدت
+                const g1Raw = localStorage.getItem(GROUP1_STORAGE_KEY);
+                const g2Raw = localStorage.getItem(GROUP2_STORAGE_KEY);
+
+                const c1 = g1Raw ? normalizeClassObj({ ...CLASS_1_DEFAULT, ...JSON.parse(g1Raw), id: 'class-1', storageKey: GROUP1_STORAGE_KEY }) : JSON.parse(JSON.stringify(CLASS_1_DEFAULT));
+                const c2 = g2Raw ? normalizeClassObj({ ...CLASS_2_DEFAULT, ...JSON.parse(g2Raw), id: 'class-2', storageKey: GROUP2_STORAGE_KEY }) : JSON.parse(JSON.stringify(CLASS_2_DEFAULT));
+
+                appState.classes = [c1, c2];
+                saveAllClasses();
+            } catch (err) {
+                console.error('خطأ أثناء تحميل بيانات الفصول:', err);
+                appState.classes = createDefaultClasses();
+            }
+        }
+
+        function normalizeClassObj(cls) {
+            const weeks = Array.isArray(cls.weeks) ? cls.weeks.map((w, idx) => ({
+                id: w.id || `w-${Date.now()}-${idx}`,
+                weekNumber: parseInt(w.weekNumber, 10) || (idx + 8),
+                title: w.title || getWeekTitleByNumber(w.weekNumber || (idx + 8)),
+                page: w.page !== undefined && w.page !== null ? String(w.page) : String(52 + idx),
+                nonReciters: Array.isArray(w.nonReciters) ? [...w.nonReciters] : []
+            })) : [];
+
+            weeks.sort((a, b) => a.weekNumber - b.weekNumber);
+
+            return {
+                id: cls.id || `class-${Date.now()}`,
+                storageKey: cls.storageKey || `recitation_tracker_${cls.id || Date.now()}`,
+                name: cls.name || 'فصل جديد',
+                subtitle: cls.subtitle || '',
+                students: Array.isArray(cls.students) ? [...cls.students] : [],
+                weeks
+            };
+        }
+
+        function syncIndividualClassKeys() {
+            const c1 = appState.classes.find(c => c.id === 'class-1' || c.storageKey === GROUP1_STORAGE_KEY);
+            const c2 = appState.classes.find(c => c.id === 'class-2' || c.storageKey === GROUP2_STORAGE_KEY);
+            if (c1) {
+                localStorage.setItem(GROUP1_STORAGE_KEY, JSON.stringify({
+                    name: c1.name,
+                    subtitle: c1.subtitle,
+                    students: c1.students,
+                    weeks: c1.weeks
+                }));
+            }
+            if (c2) {
+                localStorage.setItem(GROUP2_STORAGE_KEY, JSON.stringify({
+                    name: c2.name,
+                    subtitle: c2.subtitle,
+                    students: c2.students,
+                    weeks: c2.weeks
+                }));
+            }
+        }
+
+        function saveAllClasses() {
+            try {
+                syncIndividualClassKeys();
+                localStorage.setItem(BACKUP_BUNDLE_KEY, JSON.stringify({
+                    appName: 'نظام متابعة تسميع المخدومين',
+                    version: '2.0',
+                    exportedAt: new Date().toISOString(),
+                    classes: appState.classes
+                }));
+                renderQuickClassSwitcher();
+                if (appState.viewMode === 'home') {
+                    renderHomeDashboard();
+                } else {
+                    updateClassKpis();
+                }
+            } catch (err) {
+                showToast('تعذر حفظ التعديلات في التخزين المحلي', 'error');
+            }
+        }
+
+        function loadTheme() {
+            const saved = localStorage.getItem(THEME_STORAGE_KEY);
+            const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const isDark = saved === 'dark' || (!saved && prefersDark);
+            document.documentElement.classList.toggle('dark', isDark);
+            updateThemeIcon(isDark);
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+            updateThemeIcon(isDark);
+        }
+
+        function updateThemeIcon(isDark) {
+            const sun = document.getElementById('theme-icon-sun');
+            const moon = document.getElementById('theme-icon-moon');
+            if (sun && moon) {
+                sun.classList.toggle('hidden', !isDark);
+                moon.classList.toggle('hidden', isDark);
+            }
+        }
+
+        // =====================================================================
+        // 3. تصدير واستيراد نسخة احتياطية JSON (بين الهاتف والكمبيوتر)
+        // =====================================================================
+        function exportBackupJSON() {
+            try {
+                const payload = {
+                    system: 'نظام متابعة تسميع المخدومين',
+                    schemaVersion: '2.0',
+                    exportedAt: new Date().toISOString(),
+                    theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+                    classes: appState.classes
+                };
+
+                const jsonString = JSON.stringify(payload, null, 2);
+                const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                const dateStamp = new Date().toISOString().slice(0, 10);
+                link.href = url;
+                link.download = `نسخة_احتياطية_تسميع_المخدومين_${dateStamp}.json`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+
+                showToast('تم تصدير النسخة الاحتياطية (JSON) بنجاح', 'success');
+            } catch (err) {
+                console.error('خطأ في تصدير JSON:', err);
+                showToast('حدث خطأ أثناء تصدير ملف النسخة الاحتياطية', 'error');
+            }
+        }
+
+        function triggerImportJSON() {
+            const input = document.getElementById('json-import-input');
+            if (input) {
+                input.value = '';
+                input.click();
+            }
+        }
+
+        function handleImportJSONFile(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const extractedClasses = extractClassesFromBackup(parsed);
+
+                    if (!extractedClasses || extractedClasses.length === 0) {
+                        showToast('الملف المحدد لا يحتوي على بيانات فصول صالحة', 'error');
+                        return;
+                    }
+
+                    appState.pendingImportPayload = extractedClasses;
+                    openImportPreviewModal(file.name, extractedClasses, parsed.exportedAt);
+                } catch (err) {
+                    console.error('خطأ في قراءة ملف JSON:', err);
+                    showToast('تعذر قراءة الملف: تأكد أنه ملف JSON صالح', 'error');
+                }
+            };
+            reader.onerror = () => {
+                showToast('حدث خطأ أثناء قراءة الملف من الجهاز', 'error');
+            };
+            reader.readAsText(file, 'utf-8');
+        }
+
+        function extractClassesFromBackup(data) {
+            if (!data || typeof data !== 'object') return null;
+
+            // صيغة الحزمة الكاملة (تحتوي على مصفوفة classes)
+            if (Array.isArray(data.classes)) {
+                return data.classes.map(normalizeClassObj);
+            }
+
+            // صيغة فصل واحد مباشر
+            if (Array.isArray(data.students) && Array.isArray(data.weeks)) {
+                return [normalizeClassObj({
+                    id: data.id || 'class-imported',
+                    name: data.name || 'فصل مستورد',
+                    subtitle: data.subtitle || '',
+                    students: data.students,
+                    weeks: data.weeks
+                })];
+            }
+
+            return null;
+        }
+
+        function openImportPreviewModal(fileName, classesList, exportedAt) {
+            const modal = document.getElementById('import-preview-modal');
+            const metaEl = document.getElementById('import-file-meta');
+            const contentEl = document.getElementById('import-preview-content');
+
+            const totalStudents = classesList.reduce((acc, c) => acc + c.students.length, 0);
+            const totalWeeks = classesList.reduce((acc, c) => acc + c.weeks.length, 0);
+            const dateFormatted = exportedAt ? new Date(exportedAt).toLocaleString('ar-EG') : 'غير محدد';
+
+            metaEl.textContent = `الملف: ${fileName} • تاريخ التصدير: ${dateFormatted}`;
+
+            contentEl.innerHTML = `
+                <div class="grid grid-cols-3 gap-2 text-center pb-3 border-b border-slate-200 dark:border-navy-800">
+                    <div class="bg-white dark:bg-navy-900 p-2.5 rounded-xl border border-slate-200/70 dark:border-navy-800">
+                        <div class="text-xs text-slate-500 dark:text-slate-400">الفصول</div>
+                        <div class="text-base font-extrabold text-navy-900 dark:text-gold-400">${classesList.length}</div>
+                    </div>
+                    <div class="bg-white dark:bg-navy-900 p-2.5 rounded-xl border border-slate-200/70 dark:border-navy-800">
+                        <div class="text-xs text-slate-500 dark:text-slate-400">المخدومون</div>
+                        <div class="text-base font-extrabold text-navy-900 dark:text-gold-400">${totalStudents}</div>
+                    </div>
+                    <div class="bg-white dark:bg-navy-900 p-2.5 rounded-xl border border-slate-200/70 dark:border-navy-800">
+                        <div class="text-xs text-slate-500 dark:text-slate-400">الأسابيع</div>
+                        <div class="text-base font-extrabold text-navy-900 dark:text-gold-400">${totalWeeks}</div>
+                    </div>
+                </div>
+                <div class="space-y-2 max-h-40 overflow-y-auto">
+                    ${classesList.map(c => `
+                        <div class="flex items-center justify-between bg-white dark:bg-navy-900 px-3 py-2 rounded-xl border border-slate-200/70 dark:border-navy-800">
+                            <span class="font-bold text-navy-900 dark:text-white">${escapeHtml(c.name)}</span>
+                            <span class="text-xs text-slate-500 dark:text-slate-400">${c.students.length} مخدوم • ${c.weeks.length} أسابيع</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+
+            document.getElementById('confirm-import-json-btn').onclick = () => {
+                if (!appState.pendingImportPayload) return;
+                appState.classes = appState.pendingImportPayload.map(normalizeClassObj);
+                appState.pendingImportPayload = null;
+
+                // إذا كنا داخل فصل معين ولم يعد موجوداً بعد الاستيراد، نعود للواجهة الرئيسية
+                if (appState.viewMode === 'class' && !getActiveClass()) {
+                    appState.activeClassId = appState.classes[0]?.id || null;
+                    if (!appState.activeClassId) {
+                        appState.viewMode = 'home';
+                    }
+                }
+
+                saveAllClasses();
+                closeImportPreviewModal();
+
+                if (appState.viewMode === 'home') {
+                    renderHomeDashboard();
+                } else {
+                    renderClassWorkspace();
+                }
+                showToast('تم استيراد النسخة الاحتياطية وتحديث البيانات بنجاح', 'success');
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeImportPreviewModal() {
+            const modal = document.getElementById('import-preview-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            appState.pendingImportPayload = null;
+        }
+
+        // =====================================================================
+        // 4. التنقل بين الواجهة الرئيسية وإدارة الفصول
+        // =====================================================================
+        function goToHome() {
+            appState.viewMode = 'home';
+            appState.openDropdownWeekId = null;
+            document.getElementById('home-dashboard').classList.remove('hidden');
+            document.getElementById('class-workspace').classList.add('hidden');
+            document.getElementById('export-csv-header-btn').classList.add('hidden');
+            document.getElementById('export-csv-header-btn').classList.remove('flex');
+            document.getElementById('print-header-btn').classList.add('hidden');
+            document.getElementById('print-header-btn').classList.remove('flex');
+            document.getElementById('header-subtitle').textContent = 'الواجهة الرئيسية • فصل واحد & فصل اتنين';
+            renderQuickClassSwitcher();
+            renderHomeDashboard();
+            lucide.createIcons();
+        }
+
+        function openClassView(classId) {
+            const cls = appState.classes.find(c => c.id === classId);
+            if (!cls) return;
+
+            appState.viewMode = 'class';
+            appState.activeClassId = classId;
+            appState.activeClassTab = 'weeks';
+            appState.openDropdownWeekId = null;
+            appState.searchedStudent = '';
+            appState.showOnlyNonRecitedWeeks = false;
+
+            document.getElementById('home-dashboard').classList.add('hidden');
+            document.getElementById('class-workspace').classList.remove('hidden');
+            document.getElementById('export-csv-header-btn').classList.remove('hidden');
+            document.getElementById('export-csv-header-btn').classList.add('flex');
+            document.getElementById('print-header-btn').classList.remove('hidden');
+            document.getElementById('print-header-btn').classList.add('flex');
+            document.getElementById('header-subtitle').textContent = `إدارة ${cls.name}`;
+
+            const searchInput = document.getElementById('global-student-search');
+            if (searchInput) searchInput.value = '';
+            const clearBtn = document.getElementById('clear-global-search-btn');
+            if (clearBtn) clearBtn.classList.add('hidden');
+            const summaryCard = document.getElementById('student-search-summary-card');
+            if (summaryCard) summaryCard.classList.add('hidden');
+
+            renderQuickClassSwitcher();
+            renderClassWorkspace();
+            lucide.createIcons();
+        }
+
+        function getActiveClass() {
+            return appState.classes.find(c => c.id === appState.activeClassId) || null;
+        }
+
+        function renderQuickClassSwitcher() {
+            const switcher = document.getElementById('quick-class-switcher');
+            if (!switcher) return;
+
+            const isHome = appState.viewMode === 'home';
+            let html = `
+                <button onclick="goToHome()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${isHome ? 'bg-gold-500 text-navy-950' : 'text-navy-200 hover:bg-navy-800 hover:text-white'}">
+                    الرئيسية
+                </button>
+            `;
+
+            appState.classes.forEach(cls => {
+                const isActive = appState.viewMode === 'class' && appState.activeClassId === cls.id;
+                html += `
+                    <button onclick="openClassView('${cls.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${isActive ? 'bg-gold-500 text-navy-950' : 'text-navy-200 hover:bg-navy-800 hover:text-white'}">
+                        ${escapeHtml(cls.name)}
+                    </button>
+                `;
+            });
+
+            switcher.innerHTML = html;
+        }
+
+        // =====================================================================
+        // 5. حساب الإحصائيات ورسم الواجهة الرئيسية (Home Dashboard)
+        // =====================================================================
+        function computeClassStats(cls) {
+            const totalStudents = cls.students.length;
+            const totalWeeks = cls.weeks.length;
+            const totalNonRecitersEntries = cls.weeks.reduce((sum, w) => sum + (Array.isArray(w.nonReciters) ? w.nonReciters.length : 0), 0);
+            const avgNonReciters = totalWeeks > 0 ? (totalNonRecitersEntries / totalWeeks).toFixed(1) : '0.0';
+
+            const totalPossibleSlots = totalStudents * totalWeeks;
+            // حساب عدد مرات التسميع الفعلية (الحد الأقصى ناقص مرات عدم التسميع المحددة من قائمة المخدومين)
+            let recitedCount = 0;
+            if (totalPossibleSlots > 0) {
+                cls.weeks.forEach(w => {
+                    const uniqueNonRecitersInClass = new Set(
+                        (w.nonReciters || []).filter(name => cls.students.includes(name))
+                    );
+                    recitedCount += Math.max(0, totalStudents - uniqueNonRecitersInClass.size);
+                });
+            }
+            const commitmentRate = totalPossibleSlots > 0 ? Math.round((recitedCount / totalPossibleSlots) * 100) : 100;
+
+            const latestWeek = totalWeeks > 0 ? cls.weeks[totalWeeks - 1] : null;
+            const latestWeekStatus = latestWeek
+                ? (latestWeek.nonReciters.length === 0
+                    ? `${latestWeek.title}: الكل سمّع ✓`
+                    : `${latestWeek.title}: ${latestWeek.nonReciters.length} لم يسمّعوا`)
+                : 'لا توجد أسابيع';
+
+            return {
+                totalStudents,
+                totalWeeks,
+                avgNonReciters,
+                commitmentRate,
+                latestWeekStatus
+            };
+        }
+
+        function renderHomeDashboard() {
+            const totalStudentsAll = appState.classes.reduce((sum, c) => sum + c.students.length, 0);
+            const totalClassesAll = appState.classes.length;
+
+            let totalSlots = 0;
+            let totalRecited = 0;
+            let totalNonRecitersEntries = 0;
+            let totalWeeksAll = 0;
+
+            appState.classes.forEach(cls => {
+                const sCount = cls.students.length;
+                const wCount = cls.weeks.length;
+                totalWeeksAll += wCount;
+                totalSlots += sCount * wCount;
+                cls.weeks.forEach(w => {
+                    const nr = Array.isArray(w.nonReciters) ? w.nonReciters : [];
+                    totalNonRecitersEntries += nr.length;
+                    const validNonReciters = new Set(nr.filter(name => cls.students.includes(name)));
+                    totalRecited += Math.max(0, sCount - validNonReciters.size);
+                });
+            });
+
+            const overallCommitment = totalSlots > 0 ? Math.round((totalRecited / totalSlots) * 100) : 100;
+            const overallAvgNonReciters = totalWeeksAll > 0 ? (totalNonRecitersEntries / totalWeeksAll).toFixed(1) : '0.0';
+
+            document.getElementById('home-stat-students').textContent = totalStudentsAll;
+            document.getElementById('home-stat-classes').textContent = totalClassesAll;
+            document.getElementById('home-stat-commitment').textContent = `${overallCommitment}%`;
+            document.getElementById('home-stat-avg-nonreciters').textContent = overallAvgNonReciters;
+
+            const grid = document.getElementById('home-classes-grid');
+            grid.innerHTML = appState.classes.map((cls, index) => {
+                const stats = computeClassStats(cls);
+                const badgeGradient = index === 0
+                    ? 'from-navy-900 to-navy-800'
+                    : 'from-navy-800 to-navy-950';
+
+                return `
+                    <div class="bg-white dark:bg-navy-900 rounded-3xl border border-slate-200 dark:border-navy-800 shadow-md hover:shadow-xl transition-all overflow-hidden flex flex-col">
+                        <!-- رأس بطاقة الفصل -->
+                        <div class="bg-gradient-to-l ${badgeGradient} text-white p-5">
+                            <div class="flex items-start justify-between gap-3">
+                                <div>
+                                    <span class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gold-500/20 text-gold-300 border border-gold-400/30 mb-2">
+                                        ${escapeHtml(stats.latestWeekStatus)}
+                                    </span>
+                                    <h4 class="text-xl font-extrabold text-white">${escapeHtml(cls.name)}</h4>
+                                    <p class="text-xs text-navy-200 mt-1">${escapeHtml(cls.subtitle || 'متابعة التسميع الأسبوعي')}</p>
+                                </div>
+                                <div class="flex items-center gap-1.5 no-print">
+                                    <button onclick="openEditClassModal('${cls.id}')" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gold-300 transition-colors cursor-pointer" title="تعديل اسم ووصف الفصل">
+                                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                                    </button>
+                                    ${appState.classes.length > 1 ? `
+                                    <button onclick="confirmDeleteClass('${cls.id}')" class="p-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 transition-colors cursor-pointer" title="حذف الفصل">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- إحصائيات الفصل -->
+                        <div class="p-5 flex-1 flex flex-col justify-between space-y-5">
+                            <div class="grid grid-cols-3 gap-3 text-center">
+                                <div class="bg-slate-50 dark:bg-navy-950/70 p-3 rounded-2xl border border-slate-200/70 dark:border-navy-800">
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">المخدومون</div>
+                                    <div class="text-lg font-extrabold text-navy-900 dark:text-white mt-0.5">${stats.totalStudents}</div>
+                                </div>
+                                <div class="bg-slate-50 dark:bg-navy-950/70 p-3 rounded-2xl border border-slate-200/70 dark:border-navy-800">
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">الأسابيع</div>
+                                    <div class="text-lg font-extrabold text-navy-900 dark:text-white mt-0.5">${stats.totalWeeks}</div>
+                                </div>
+                                <div class="bg-slate-50 dark:bg-navy-950/70 p-3 rounded-2xl border border-slate-200/70 dark:border-navy-800">
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">متوسط غير المسمّعين</div>
+                                    <div class="text-lg font-extrabold text-amber-600 dark:text-gold-400 mt-0.5">${stats.avgNonReciters}</div>
+                                </div>
+                            </div>
+
+                            <!-- شريط نسبة الالتزام -->
+                            <div>
+                                <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+                                    <span class="text-slate-600 dark:text-slate-300">نسبة الالتزام بالتسميع</span>
+                                    <span class="text-emerald-600 dark:text-emerald-400">${stats.commitmentRate}%</span>
+                                </div>
+                                <div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-navy-950 overflow-hidden">
+                                    <div class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: ${stats.commitmentRate}%"></div>
+                                </div>
+                            </div>
+
+                            <!-- زر الدخول إلى الفصل -->
+                            <button onclick="openClassView('${cls.id}')" class="w-full py-3 px-4 rounded-2xl bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-400 text-white dark:text-navy-950 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer">
+                                <span>فتح متابعة ${escapeHtml(cls.name)}</span>
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // إدارة الفصول (إضافة / تعديل / حذف)
+        function openAddClassModal() {
+            document.getElementById('new-class-name-input').value = '';
+            document.getElementById('new-class-subtitle-input').value = '';
+            const modal = document.getElementById('add-class-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeAddClassModal() {
+            const modal = document.getElementById('add-class-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function handleCreateNewClass(event) {
+            event.preventDefault();
+            const name = document.getElementById('new-class-name-input').value.trim();
+            const subtitle = document.getElementById('new-class-subtitle-input').value.trim();
+            if (!name) return;
+
+            const newCls = normalizeClassObj({
+                id: `class-${Date.now()}`,
+                storageKey: `recitation_tracker_custom_${Date.now()}`,
+                name,
+                subtitle: subtitle || 'فصل جديد لمتابعة التسميع',
+                students: [],
+                weeks: [
+                    { id: `w-${Date.now()}-8`, weekNumber: 8, title: 'الأسبوع الثامن', page: 52, nonReciters: [] }
+                ]
+            });
+
+            appState.classes.push(newCls);
+            saveAllClasses();
+            closeAddClassModal();
+            renderHomeDashboard();
+            showToast(`تم إنشاء "${name}" بنجاح`, 'success');
+        }
+
+        function openEditClassModal(classId) {
+            const cls = appState.classes.find(c => c.id === classId);
+            if (!cls) return;
+            appState.editingClassId = classId;
+            document.getElementById('edit-class-name-input').value = cls.name;
+            document.getElementById('edit-class-subtitle-input').value = cls.subtitle || '';
+
+            document.getElementById('save-edit-class-btn').onclick = () => {
+                const newName = document.getElementById('edit-class-name-input').value.trim();
+                const newSubtitle = document.getElementById('edit-class-subtitle-input').value.trim();
+                if (!newName) return;
+                cls.name = newName;
+                cls.subtitle = newSubtitle;
+                saveAllClasses();
+                closeEditClassModal();
+                renderHomeDashboard();
+                if (appState.viewMode === 'class' && appState.activeClassId === classId) {
+                    renderClassWorkspace();
+                }
+                showToast('تم تحديث بيانات الفصل بنجاح', 'success');
+            };
+
+            const modal = document.getElementById('edit-class-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeEditClassModal() {
+            const modal = document.getElementById('edit-class-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            appState.editingClassId = null;
+        }
+
+        function confirmDeleteClass(classId) {
+            const cls = appState.classes.find(c => c.id === classId);
+            if (!cls || appState.classes.length <= 1) return;
+
+            showConfirmModal(
+                'حذف فصل',
+                `هل أنت متأكد من حذف "${cls.name}" وجميع بيانات الأسابيع والمخدومين الخاصة به؟`,
+                () => {
+                    appState.classes = appState.classes.filter(c => c.id !== classId);
+                    saveAllClasses();
+                    renderHomeDashboard();
+                    showToast(`تم حذف "${cls.name}"`, 'info');
+                }
+            );
+        }
+
+        // =====================================================================
+        // 6. شاشة إدارة الفصل: التبويبات والأسابيع والبحث الشامل
+        // =====================================================================
+        function renderClassWorkspace() {
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            document.getElementById('active-class-title').textContent = cls.name;
+            document.getElementById('active-class-subtitle').textContent = cls.subtitle || '';
+            document.getElementById('badge-class-students').textContent = cls.students.length;
+            updateClassKpis();
+
+            // ضبط تبويبات الفصل
+            document.querySelectorAll('.class-tab-btn').forEach(btn => {
+                btn.classList.remove('bg-navy-900', 'text-white', 'dark:bg-gold-500', 'dark:text-navy-950', 'shadow-sm');
+                btn.classList.add('text-slate-600', 'dark:text-slate-300', 'hover:bg-slate-100', 'dark:hover:bg-navy-800');
+            });
+
+            const activeBtn = document.getElementById(`class-tab-${appState.activeClassTab}`);
+            if (activeBtn) {
+                activeBtn.classList.remove('text-slate-600', 'dark:text-slate-300', 'hover:bg-slate-100', 'dark:hover:bg-navy-800');
+                activeBtn.classList.add('bg-navy-900', 'text-white', 'dark:bg-gold-500', 'dark:text-navy-950', 'shadow-sm');
+            }
+
+            document.getElementById('class-view-weeks').classList.toggle('hidden', appState.activeClassTab !== 'weeks');
+            document.getElementById('class-view-students').classList.toggle('hidden', appState.activeClassTab !== 'students');
+            document.getElementById('class-view-reports').classList.toggle('hidden', appState.activeClassTab !== 'reports');
+
+            if (appState.activeClassTab === 'weeks') renderWeeksView();
+            if (appState.activeClassTab === 'students') renderClassStudentsTab();
+            if (appState.activeClassTab === 'reports') renderClassReportsTab();
+
+            lucide.createIcons();
+        }
+
+        function switchClassTab(tabName) {
+            appState.activeClassTab = tabName;
+            renderClassWorkspace();
+        }
+
+        function updateClassKpis() {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const stats = computeClassStats(cls);
+            document.getElementById('class-kpi-students').textContent = stats.totalStudents;
+            document.getElementById('class-kpi-weeks').textContent = stats.totalWeeks;
+            document.getElementById('class-kpi-commitment').textContent = `${stats.commitmentRate}%`;
+            document.getElementById('badge-class-students').textContent = stats.totalStudents;
+        }
+
+        // البحث الشامل عن مخدوم معين مع التوهج الذهبي وبطاقة الملخص
+        function handleGlobalStudentSearch(rawValue) {
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            const query = rawValue.trim();
+            const clearBtn = document.getElementById('clear-global-search-btn');
+            const suggBox = document.getElementById('global-search-suggestions');
+
+            clearBtn.classList.toggle('hidden', query.length === 0);
+
+            if (!query) {
+                appState.searchedStudent = '';
+                appState.showOnlyNonRecitedWeeks = false;
+                suggBox.classList.add('hidden');
+                updateStudentSearchSummaryCard();
+                renderWeeksView();
+                return;
+            }
+
+            const matches = cls.students.filter(s => s.toLowerCase().includes(query.toLowerCase()));
+            if (matches.length > 0) {
+                suggBox.innerHTML = matches.map(name => `
+                    <button type="button" onclick="selectSearchedStudent('${escapeJs(name)}')" class="w-full text-right px-4 py-2.5 text-xs sm:text-sm font-bold text-navy-900 dark:text-slate-100 hover:bg-gold-50 dark:hover:bg-navy-800 flex items-center justify-between cursor-pointer">
+                        <span>${escapeHtml(name)}</span>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-gold-100 dark:bg-gold-900/40 text-gold-800 dark:text-gold-300">اختيار</span>
+                    </button>
+                `).join('');
+                suggBox.classList.remove('hidden');
+            } else {
+                suggBox.innerHTML = `<div class="p-3 text-xs text-slate-400 text-center">لا توجد أسماء مطابقة</div>`;
+                suggBox.classList.remove('hidden');
+            }
+
+            // إذا كان هناك تطابق تام أو بحث جاري، نحدّث التمييز
+            const exactMatch = cls.students.find(s => s.toLowerCase() === query.toLowerCase());
+            appState.searchedStudent = exactMatch || query;
+            updateStudentSearchSummaryCard();
+            renderWeeksView();
+        }
+
+        function selectSearchedStudent(name) {
+            const input = document.getElementById('global-student-search');
+            input.value = name;
+            appState.searchedStudent = name;
+            document.getElementById('global-search-suggestions').classList.add('hidden');
+            document.getElementById('clear-global-search-btn').classList.remove('hidden');
+            updateStudentSearchSummaryCard();
+            renderWeeksView();
+        }
+
+        function clearGlobalSearch() {
+            const input = document.getElementById('global-student-search');
+            if (input) input.value = '';
+            appState.searchedStudent = '';
+            appState.showOnlyNonRecitedWeeks = false;
+            document.getElementById('clear-global-search-btn').classList.add('hidden');
+            document.getElementById('global-search-suggestions').classList.add('hidden');
+            updateStudentSearchSummaryCard();
+            renderWeeksView();
+        }
+
+        function toggleShowOnlyNonRecitedWeeks() {
+            appState.showOnlyNonRecitedWeeks = !appState.showOnlyNonRecitedWeeks;
+            const label = document.getElementById('filter-nonrecited-label');
+            if (label) {
+                label.textContent = appState.showOnlyNonRecitedWeeks
+                    ? 'عرض كل الأسابيع'
+                    : 'إظهار أسابيع عدم التسميع فقط';
+            }
+            renderWeeksView();
+        }
+
+        function updateStudentSearchSummaryCard() {
+            const cls = getActiveClass();
+            const card = document.getElementById('student-search-summary-card');
+            if (!cls || !appState.searchedStudent) {
+                card.classList.add('hidden');
+                return;
+            }
+
+            const q = appState.searchedStudent.trim().toLowerCase();
+            const matchedStudent = cls.students.find(s => s.toLowerCase() === q) || appState.searchedStudent;
+            const nonRecitedWeeks = cls.weeks.filter(w =>
+                (w.nonReciters || []).some(nr => nr.toLowerCase() === q)
+            );
+            const totalWeeks = cls.weeks.length;
+            const recitedWeeksCount = Math.max(0, totalWeeks - nonRecitedWeeks.length);
+            const rate = totalWeeks > 0 ? Math.round((recitedWeeksCount / totalWeeks) * 100) : 100;
+
+            document.getElementById('searched-student-name').textContent = matchedStudent;
+            document.getElementById('searched-student-rate-badge').textContent = `نسبة الالتزام: ${rate}% (${recitedWeeksCount}/${totalWeeks})`;
+            document.getElementById('searched-student-details').textContent = nonRecitedWeeks.length > 0
+                ? `لم يسمّع في ${nonRecitedWeeks.length} أسابيع: ${nonRecitedWeeks.map(w => w.title).join('، ')}`
+                : 'ممتاز! سمّع في جميع الأسابيع المسجلة دون نقص ✓';
+
+            const label = document.getElementById('filter-nonrecited-label');
+            if (label) {
+                label.textContent = appState.showOnlyNonRecitedWeeks
+                    ? 'عرض كل الأسابيع'
+                    : 'إظهار أسابيع عدم التسميع فقط';
+            }
+
+            card.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function isStudentHighlighted(studentName) {
+            if (!appState.searchedStudent) return false;
+            return studentName.toLowerCase().includes(appState.searchedStudent.trim().toLowerCase());
+        }
+
+        // رسم أعمدة الأسابيع
+        function renderWeeksView() {
+            const cls = getActiveClass();
+            const container = document.getElementById('weeks-container');
+            if (!cls || !container) return;
+
+            cls.weeks.sort((a, b) => a.weekNumber - b.weekNumber);
+
+            let weeksToDisplay = [...cls.weeks];
+            if (appState.searchedStudent && appState.showOnlyNonRecitedWeeks) {
+                const q = appState.searchedStudent.trim().toLowerCase();
+                weeksToDisplay = weeksToDisplay.filter(w =>
+                    (w.nonReciters || []).some(nr => nr.toLowerCase().includes(q))
+                );
+            }
+
+            if (weeksToDisplay.length === 0) {
+                container.innerHTML = `
+                    <div class="w-full py-12 text-center bg-white dark:bg-navy-900 rounded-2xl border border-slate-200 dark:border-navy-800 text-slate-500 dark:text-slate-400">
+                        <p class="font-bold text-sm">لا توجد أسابيع لم يسمّع فيها "${escapeHtml(appState.searchedStudent)}"</p>
+                        <button onclick="toggleShowOnlyNonRecitedWeeks()" class="mt-3 px-4 py-2 rounded-xl bg-navy-900 dark:bg-gold-500 text-white dark:text-navy-950 text-xs font-bold cursor-pointer">
+                            إظهار كل الأسابيع
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = weeksToDisplay.map(week => {
+                const isDropdownOpen = appState.openDropdownWeekId === week.id;
+                const availableStudents = cls.students.filter(s => !week.nonReciters.includes(s));
+                const filteredAvailable = availableStudents.filter(s =>
+                    s.toLowerCase().includes(appState.dropdownSearchQuery.trim().toLowerCase())
+                );
+
+                const nonRecitersCount = week.nonReciters.length;
+                const statusBadge = nonRecitersCount === 0
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 font-extrabold text-xs">الكل سمّع ✓</span>`
+                    : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-200 border border-amber-300/30 font-extrabold text-xs">${nonRecitersCount} لم يسمّعوا</span>`;
+
+                return `
+                    <div class="week-card w-[320px] sm:w-[345px] shrink-0 snap-start bg-white dark:bg-navy-900 rounded-2xl border border-slate-200 dark:border-navy-800 shadow-md flex flex-col transition-all">
+                        <!-- رأس عمود الأسبوع -->
+                        <div class="bg-gradient-to-l from-navy-900 to-navy-800 dark:from-navy-950 dark:to-navy-900 text-white p-4 rounded-t-2xl border-b border-navy-700">
+                            <div class="flex items-center justify-between gap-2 mb-3">
+                                <input type="text"
+                                    value="${escapeHtml(week.title)}"
+                                    onchange="updateWeekTitle('${week.id}', this.value)"
+                                    class="bg-white/10 hover:bg-white/15 focus:bg-white/20 text-white font-bold text-base px-2.5 py-1 rounded-lg border border-transparent focus:border-gold-400 focus:outline-none w-full transition-colors"
+                                    title="تعديل عنوان الأسبوع">
+                                <div class="flex items-center gap-1 shrink-0 no-print">
+                                    <button onclick="copyWeekWhatsApp('${week.id}')" class="p-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 transition-colors cursor-pointer" title="نسخ ملخص الأسبوع للواتساب">
+                                        <i data-lucide="share-2" class="w-4 h-4"></i>
+                                    </button>
+                                    ${cls.weeks.length > 1 ? `
+                                    <button onclick="confirmDeleteWeek('${week.id}')" class="p-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 transition-colors cursor-pointer" title="حذف الأسبوع">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2 bg-navy-950/50 p-2.5 rounded-xl border border-white/10">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs text-navy-200 font-semibold">الصفحة:</span>
+                                    <input type="text"
+                                        inputmode="numeric"
+                                        value="${escapeHtml(String(week.page))}"
+                                        oninput="updateWeekPage('${week.id}', this.value)"
+                                        class="w-16 text-center font-bold text-sm bg-gold-500/20 text-gold-300 border border-gold-500/40 rounded-lg py-0.5 px-1.5 focus:outline-none focus:ring-2 focus:ring-gold-400"
+                                        title="رقم صفحة الأسبوع">
+                                </div>
+                                ${statusBadge}
+                            </div>
+                        </div>
+
+                        <!-- قائمة منسدلة ذكية مع بحث لإضافة مخدوم لم يسمّع -->
+                        <div class="p-3 bg-slate-50 dark:bg-navy-950/40 border-b border-slate-200 dark:border-navy-800 relative week-dropdown-wrapper no-print">
+                            <button type="button"
+                                onclick="toggleWeekDropdown('${week.id}')"
+                                class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-navy-900 border ${isDropdownOpen ? 'border-gold-500 ring-2 ring-gold-500/20' : 'border-slate-300 dark:border-navy-700 hover:border-gold-400'} text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 transition-all cursor-pointer">
+                                <span class="flex items-center gap-2 truncate">
+                                    <i data-lucide="user-minus" class="w-4 h-4 text-amber-500 shrink-0"></i>
+                                    <span>إضافة مخدوم لم يسمّع...</span>
+                                </span>
+                                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}"></i>
+                            </button>
+
+                            ${isDropdownOpen ? `
+                            <div class="absolute right-3 left-3 top-[calc(100%-4px)] z-40 bg-white dark:bg-navy-900 rounded-xl shadow-2xl border border-slate-200 dark:border-navy-700 overflow-hidden">
+                                <div class="p-2 border-b border-slate-100 dark:border-navy-800 bg-slate-50 dark:bg-navy-950">
+                                    <div class="relative">
+                                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2"></i>
+                                        <input type="text"
+                                            id="dropdown-search-${week.id}"
+                                            value="${escapeHtml(appState.dropdownSearchQuery)}"
+                                            oninput="handleDropdownSearch(this.value, '${week.id}')"
+                                            placeholder="ابحث بالاسم..."
+                                            class="w-full pr-8 pl-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-navy-700 bg-white dark:bg-navy-900 text-navy-900 dark:text-white focus:outline-none focus:border-gold-500">
+                                    </div>
+                                </div>
+                                <div class="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-navy-800/60">
+                                    ${filteredAvailable.length > 0 ? filteredAvailable.map(student => `
+                                        <button type="button"
+                                            onclick="addNonReciterToWeek('${week.id}', '${escapeJs(student)}')"
+                                            class="w-full text-right px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-navy-800 flex items-center justify-between transition-colors cursor-pointer">
+                                            <span>${escapeHtml(student)}</span>
+                                            <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">+ تسجيل</span>
+                                        </button>
+                                    `).join('') : `
+                                        <div class="p-4 text-center text-xs text-slate-400">
+                                            ${availableStudents.length === 0 ? 'جميع مخدومي الفصل مسجلون في القائمة!' : 'لا توجد نتائج مطابقة'}
+                                        </div>
+                                    `}
+                                </div>
+                            </div>
+                            ` : ''}
+                        </div>
+
+                        <!-- جدول غير المسمّعين في هذا الأسبوع -->
+                        <div class="flex-1 p-3">
+                            <div class="rounded-xl border border-slate-200 dark:border-navy-800 overflow-hidden">
+                                <table class="w-full text-right border-collapse">
+                                    <thead>
+                                        <tr class="bg-slate-100 dark:bg-navy-950 text-slate-600 dark:text-slate-300 text-[11px] font-bold border-b border-slate-200 dark:border-navy-800">
+                                            <th class="py-2 px-2.5 w-8 text-center">#</th>
+                                            <th class="py-2 px-2.5">لم يسمّع</th>
+                                            <th class="py-2 px-2 text-center w-14">ص</th>
+                                            <th class="py-2 px-1.5 text-center w-8 no-print"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 dark:divide-navy-800 text-xs">
+                                        ${week.nonReciters.length > 0 ? week.nonReciters.map((student, idx) => {
+                                            const glowClass = isStudentHighlighted(student) ? 'golden-glow font-extrabold' : 'hover:bg-slate-50 dark:hover:bg-navy-800/40';
+                                            return `
+                                                <tr class="${glowClass} transition-all">
+                                                    <td class="py-2.5 px-2.5 text-center text-slate-400 font-medium">${idx + 1}</td>
+                                                    <td class="py-2.5 px-2.5 font-bold text-navy-900 dark:text-slate-100">${escapeHtml(student)}</td>
+                                                    <td class="py-2.5 px-2 text-center">
+                                                        <span class="inline-block px-2 py-0.5 rounded-md bg-gold-100/80 dark:bg-gold-900/30 text-gold-800 dark:text-gold-300 font-bold text-[11px]">
+                                                            ${escapeHtml(String(week.page || '-'))}
+                                                        </span>
+                                                    </td>
+                                                    <td class="py-2.5 px-1.5 text-center no-print">
+                                                        <button onclick="removeNonReciterFromWeek('${week.id}', '${escapeJs(student)}')"
+                                                            class="w-6 h-6 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                                            title="إزالة من قائمة غير المسمّعين (اعتباره سمّع)">
+                                                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            `;
+                                        }).join('') : `
+                                            <tr>
+                                                <td colspan="4" class="py-8 px-4 text-center text-emerald-700 dark:text-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/20">
+                                                    <div class="flex flex-col items-center gap-1">
+                                                        <i data-lucide="check-circle-2" class="w-6 h-6 text-emerald-500"></i>
+                                                        <span class="text-xs font-bold">الكل سمّع في هذا الأسبوع ✓</span>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        `}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+
+            if (appState.openDropdownWeekId) {
+                const searchInput = document.getElementById(`dropdown-search-${appState.openDropdownWeekId}`);
+                if (searchInput) {
+                    searchInput.focus();
+                    searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+                }
+            }
+        }
+
+        function toggleWeekDropdown(weekId) {
+            if (appState.openDropdownWeekId === weekId) {
+                appState.openDropdownWeekId = null;
+                appState.dropdownSearchQuery = '';
+            } else {
+                appState.openDropdownWeekId = weekId;
+                appState.dropdownSearchQuery = '';
+            }
+            renderWeeksView();
+        }
+
+        function handleDropdownSearch(query, weekId) {
+            appState.dropdownSearchQuery = query;
+            renderWeeksView();
+        }
+
+        function addNonReciterToWeek(weekId, studentName) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const week = cls.weeks.find(w => w.id === weekId);
+            if (!week) return;
+
+            if (!week.nonReciters.includes(studentName)) {
+                week.nonReciters.push(studentName);
+                appState.dropdownSearchQuery = '';
+                saveAllClasses();
+                updateStudentSearchSummaryCard();
+                renderWeeksView();
+                showToast(`تم تسجيل "${studentName}" ضمن غير المسمّعين في ${week.title}`, 'info');
+            }
+        }
+
+        function removeNonReciterFromWeek(weekId, studentName) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const week = cls.weeks.find(w => w.id === weekId);
+            if (!week) return;
+
+            week.nonReciters = week.nonReciters.filter(s => s !== studentName);
+            saveAllClasses();
+            updateStudentSearchSummaryCard();
+            renderWeeksView();
+            showToast(`تمت إزالة "${studentName}" من قائمة غير المسمّعين`, 'success');
+        }
+
+        function updateWeekTitle(weekId, newTitle) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const trimmed = newTitle.trim();
+            if (!trimmed) {
+                renderWeeksView();
+                return;
+            }
+            const week = cls.weeks.find(w => w.id === weekId);
+            if (week) {
+                week.title = trimmed;
+                saveAllClasses();
+            }
+        }
+
+        function updateWeekPage(weekId, newPage) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const week = cls.weeks.find(w => w.id === weekId);
+            if (week) {
+                week.page = newPage.trim();
+                saveAllClasses();
+                renderWeeksView();
+            }
+        }
+
+        // إضافة أسبوع جديد بالترتيب الزمني التلقائي
+        function addNextWeekChronologically() {
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            cls.weeks.sort((a, b) => a.weekNumber - b.weekNumber);
+            const lastWeek = cls.weeks[cls.weeks.length - 1];
+            const nextWeekNum = lastWeek ? (parseInt(lastWeek.weekNumber, 10) + 1) : 8;
+            const lastPageNum = lastWeek && !isNaN(parseInt(lastWeek.page, 10)) ? parseInt(lastWeek.page, 10) : 58;
+            const nextPageNum = lastPageNum + 1;
+
+            const newWeek = {
+                id: `w-${Date.now()}`,
+                weekNumber: nextWeekNum,
+                title: getWeekTitleByNumber(nextWeekNum),
+                page: String(nextPageNum),
+                nonReciters: []
+            };
+
+            cls.weeks.push(newWeek);
+            cls.weeks.sort((a, b) => a.weekNumber - b.weekNumber);
+            saveAllClasses();
+            renderWeeksView();
+
+            setTimeout(() => {
+                const container = document.getElementById('weeks-container');
+                if (container) {
+                    container.scrollTo({ left: -container.scrollWidth, behavior: 'smooth' });
+                }
+            }, 100);
+
+            showToast(`تمت إضافة "${newWeek.title}" (صفحة ${nextPageNum}) بالترتيب`, 'success');
+        }
+
+        // إدراج أسبوع برقم محدد وترتيبه تلقائياً
+        function openInsertWeekModal() {
+            document.getElementById('insert-week-number-input').value = '';
+            document.getElementById('insert-week-page-input').value = '';
+            const modal = document.getElementById('insert-week-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('insert-week-number-input').focus();
+        }
+
+        function closeInsertWeekModal() {
+            const modal = document.getElementById('insert-week-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function handleInsertWeekByNumber(event) {
+            event.preventDefault();
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            const weekNum = parseInt(document.getElementById('insert-week-number-input').value.trim(), 10);
+            if (isNaN(weekNum) || weekNum <= 0) {
+                showToast('يرجى إدخال رقم أسبوع صحيح', 'warning');
+                return;
+            }
+
+            if (cls.weeks.some(w => parseInt(w.weekNumber, 10) === weekNum)) {
+                showToast(`الأسبوع رقم ${weekNum} موجود بالفعل في هذا الفصل`, 'warning');
+                return;
+            }
+
+            const customPage = document.getElementById('insert-week-page-input').value.trim();
+            // استنتاج رقم الصفحة بناءً على مرجع الأسبوع الثامن = صفحة 52 إذا لم يُدخل يدوياً
+            const inferredPage = customPage !== '' ? customPage : String(44 + weekNum);
+
+            cls.weeks.push({
+                id: `w-${weekNum}-${Date.now()}`,
+                weekNumber: weekNum,
+                title: getWeekTitleByNumber(weekNum),
+                page: inferredPage,
+                nonReciters: []
+            });
+
+            cls.weeks.sort((a, b) => a.weekNumber - b.weekNumber);
+            saveAllClasses();
+            closeInsertWeekModal();
+            renderWeeksView();
+            showToast(`تم إدراج "${getWeekTitleByNumber(weekNum)}" (صفحة ${inferredPage}) في ترتيبه`, 'success');
+        }
+
+        function confirmDeleteWeek(weekId) {
+            const cls = getActiveClass();
+            if (!cls || cls.weeks.length <= 1) return;
+            const week = cls.weeks.find(w => w.id === weekId);
+            if (!week) return;
+
+            showConfirmModal(
+                'حذف أسبوع',
+                `هل أنت متأكد من حذف "${week.title}" من ${cls.name}؟`,
+                () => {
+                    cls.weeks = cls.weeks.filter(w => w.id !== weekId);
+                    saveAllClasses();
+                    renderWeeksView();
+                    showToast(`تم حذف ${week.title}`, 'info');
+                }
+            );
+        }
+
+        // =====================================================================
+        // 7. تبويب قائمة المخدومين وتبويب تقارير التسميع
+        // =====================================================================
+        function renderClassStudentsTab() {
+            const cls = getActiveClass();
+            const tbody = document.getElementById('class-students-tbody');
+            if (!cls || !tbody) return;
+
+            const query = (document.getElementById('search-class-students')?.value || '').trim().toLowerCase();
+            const filtered = cls.students.filter(s => s.toLowerCase().includes(query));
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400">لا توجد أسماء مطابقة</td></tr>`;
+                return;
+            }
+
+            const totalWeeks = cls.weeks.length;
+            tbody.innerHTML = filtered.map((student, idx) => {
+                const nonRecitedWeeks = cls.weeks.filter(w => (w.nonReciters || []).includes(student));
+                const recitedCount = Math.max(0, totalWeeks - nonRecitedWeeks.length);
+
+                const missedBadges = nonRecitedWeeks.length > 0
+                    ? nonRecitedWeeks.map(w => `<span class="inline-block px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs font-semibold">${escapeHtml(w.title)}</span>`).join(' ')
+                    : `<span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">سمّع في الكل ✓</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50/80 dark:hover:bg-navy-800/40 transition-colors">
+                        <td class="py-3 px-4 text-center text-slate-400 font-medium">${idx + 1}</td>
+                        <td class="py-3 px-4 font-bold text-navy-900 dark:text-white">${escapeHtml(student)}</td>
+                        <td class="py-3 px-4 text-center font-bold text-emerald-700 dark:text-emerald-400">${recitedCount} / ${totalWeeks}</td>
+                        <td class="py-3 px-4"><div class="flex flex-wrap gap-1">${missedBadges}</div></td>
+                        <td class="py-3 px-4 text-center">
+                            <div class="flex items-center justify-center gap-1">
+                                <button onclick="openEditStudentModal('${escapeJs(student)}')" class="p-1.5 rounded-lg text-navy-600 dark:text-gold-400 hover:bg-navy-50 dark:hover:bg-navy-800 cursor-pointer" title="تعديل الاسم">
+                                    <i data-lucide="edit-3" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="confirmDeleteStudentFromClass('${escapeJs(student)}')" class="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer" title="حذف المخدوم">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function handleAddStudentToClass(event) {
+            event.preventDefault();
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            const input = document.getElementById('new-class-student-name');
+            const name = input.value.trim();
+            if (!name) return;
+
+            if (cls.students.includes(name)) {
+                showToast('هذا الاسم موجود بالفعل في قائمة الفصل', 'warning');
+                return;
+            }
+
+            cls.students.push(name);
+            cls.students.sort((a, b) => a.localeCompare(b, 'ar'));
+            input.value = '';
+            saveAllClasses();
+            renderClassStudentsTab();
+            showToast(`تمت إضافة "${name}" إلى ${cls.name}`, 'success');
+        }
+
+        function openEditStudentModal(studentName) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            appState.editingStudentName = studentName;
+
+            const modal = document.getElementById('edit-student-modal');
+            const input = document.getElementById('edit-student-input');
+            input.value = studentName;
+
+            document.getElementById('save-edit-student-btn').onclick = () => {
+                const newName = input.value.trim();
+                if (!newName) return;
+                if (newName !== appState.editingStudentName && cls.students.includes(newName)) {
+                    showToast('يوجد مخدوم آخر بنفس الاسم في الفصل', 'warning');
+                    return;
+                }
+
+                const idx = cls.students.indexOf(appState.editingStudentName);
+                if (idx !== -1) {
+                    cls.students[idx] = newName;
+                    cls.students.sort((a, b) => a.localeCompare(b, 'ar'));
+                }
+
+                cls.weeks.forEach(w => {
+                    w.nonReciters = (w.nonReciters || []).map(n => n === appState.editingStudentName ? newName : n);
+                });
+
+                saveAllClasses();
+                closeEditStudentModal();
+                renderClassWorkspace();
+                showToast(`تم تحديث الاسم إلى "${newName}"`, 'success');
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            input.focus();
+        }
+
+        function closeEditStudentModal() {
+            const modal = document.getElementById('edit-student-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            appState.editingStudentName = null;
+        }
+
+        function confirmDeleteStudentFromClass(studentName) {
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            showConfirmModal(
+                'حذف مخدوم',
+                `هل أنت متأكد من حذف "${studentName}" من ${cls.name} ومن كافة الأسابيع؟`,
+                () => {
+                    cls.students = cls.students.filter(s => s !== studentName);
+                    cls.weeks.forEach(w => {
+                        w.nonReciters = (w.nonReciters || []).filter(n => n !== studentName);
+                    });
+                    saveAllClasses();
+                    renderClassWorkspace();
+                    showToast(`تم حذف "${studentName}"`, 'info');
+                }
+            );
+        }
+
+        function setReportFilter(filterName) {
+            appState.reportFilter = filterName;
+            document.querySelectorAll('.report-filter-btn').forEach(btn => {
+                btn.classList.remove('bg-white', 'dark:bg-navy-800', 'text-navy-900', 'dark:text-white', 'shadow-sm');
+                btn.classList.add('text-slate-600', 'dark:text-slate-400');
+            });
+            const activeBtn = document.getElementById(`report-filter-${filterName}`);
+            if (activeBtn) {
+                activeBtn.classList.remove('text-slate-600', 'dark:text-slate-400');
+                activeBtn.classList.add('bg-white', 'dark:bg-navy-800', 'text-navy-900', 'dark:text-white', 'shadow-sm');
+            }
+            renderClassReportsTab();
+        }
+
+        function renderClassReportsTab() {
+            const cls = getActiveClass();
+            const tbody = document.getElementById('class-reports-tbody');
+            if (!cls || !tbody) return;
+
+            const query = (document.getElementById('search-report-students')?.value || '').trim().toLowerCase();
+            const totalWeeks = cls.weeks.length;
+
+            let rowsData = cls.students.map(student => {
+                const nonRecitedWeeks = cls.weeks.filter(w => (w.nonReciters || []).includes(student));
+                const recitedCount = Math.max(0, totalWeeks - nonRecitedWeeks.length);
+                const rate = totalWeeks > 0 ? Math.round((recitedCount / totalWeeks) * 100) : 100;
+                return { student, recitedCount, nonRecitedWeeks, rate };
+            });
+
+            if (appState.reportFilter === 'followup') {
+                rowsData = rowsData.filter(r => r.nonRecitedWeeks.length > 0).sort((a, b) => b.nonRecitedWeeks.length - a.nonRecitedWeeks.length);
+            } else if (appState.reportFilter === 'full') {
+                rowsData = rowsData.filter(r => r.nonRecitedWeeks.length === 0);
+            }
+
+            if (query) {
+                rowsData = rowsData.filter(r => r.student.toLowerCase().includes(query));
+            }
+
+            if (rowsData.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400">لا توجد بيانات مطابقة</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = rowsData.map((row, idx) => {
+                const barColor = row.rate === 100 ? 'bg-emerald-500' : (row.rate >= 70 ? 'bg-gold-500' : 'bg-amber-500');
+                const missedText = row.nonRecitedWeeks.length > 0
+                    ? row.nonRecitedWeeks.map(w => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs font-semibold">${escapeHtml(w.title)} <span class="opacity-75">(ص ${escapeHtml(String(w.page))})</span></span>`).join(' ')
+                    : `<span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">ملتزم في جميع الأسابيع ✓</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50/80 dark:hover:bg-navy-800/40 transition-colors">
+                        <td class="py-3.5 px-4 text-center text-slate-400 font-medium">${idx + 1}</td>
+                        <td class="py-3.5 px-4 font-bold text-navy-900 dark:text-white">${escapeHtml(row.student)}</td>
+                        <td class="py-3.5 px-4 text-center font-extrabold text-navy-800 dark:text-gold-400">${row.recitedCount} <span class="text-xs font-normal text-slate-400">من ${totalWeeks}</span></td>
+                        <td class="py-3.5 px-4">
+                            <div class="flex items-center gap-2.5">
+                                <div class="flex-1 h-2.5 bg-slate-100 dark:bg-navy-950 rounded-full overflow-hidden">
+                                    <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width: ${row.rate}%"></div>
+                                </div>
+                                <span class="text-xs font-bold w-9 text-left">${row.rate}%</span>
+                            </div>
+                        </td>
+                        <td class="py-3.5 px-4"><div class="flex flex-wrap gap-1.5">${missedText}</div></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // =====================================================================
+        // 8. تصدير CSV ونسخ ملخص واتساب
+        // =====================================================================
+        function copyWeekWhatsApp(weekId) {
+            const cls = getActiveClass();
+            if (!cls) return;
+            const week = cls.weeks.find(w => w.id === weekId);
+            if (!week) return;
+
+            let msg = `📖 *متابعة تسميع — ${cls.name}*\n`;
+            msg += `🗓 *${week.title}* (صفحة *${week.page || '-'}*)\n`;
+            msg += `──────────────────\n`;
+
+            if (week.nonReciters.length > 0) {
+                msg += `⚠️ *لم يسمّعوا (${week.nonReciters.length}):*\n`;
+                week.nonReciters.forEach((name, idx) => {
+                    msg += `${idx + 1}. ${name}\n`;
+                });
+            } else {
+                msg += `✅ *الكل سمّع في هذا الأسبوع!*\n`;
+            }
+
+            copyToClipboard(msg);
+            showToast(`تم نسخ ملخص ${week.title} للواتساب`, 'success');
+        }
+
+        function exportCurrentClassCSV() {
+            const cls = getActiveClass();
+            if (!cls) return;
+
+            cls.weeks.sort((a, b) => a.weekNumber - b.weekNumber);
+            const maxRows = Math.max(...cls.weeks.map(w => w.nonReciters.length), 1);
+            const rows = [];
+
+            // صف 1: عناوين الأسابيع
+            const r1 = [];
+            cls.weeks.forEach(w => r1.push(w.title, ''));
+            rows.push(r1);
+
+            // صف 2: رقم الصفحة
+            const r2 = [];
+            cls.weeks.forEach(w => r2.push('رقم الصفحة', w.page));
+            rows.push(r2);
+
+            // صف 3: عدد غير المسمّعين
+            const r3 = [];
+            cls.weeks.forEach(w => r3.push('لم يسمّعوا', w.nonReciters.length));
+            rows.push(r3);
+
+            // صف 4: الترويسة الفرعية
+            const r4 = [];
+            cls.weeks.forEach(() => r4.push('اسم المخدوم (لم يسمّع)', 'رقم الصفحة'));
+            rows.push(r4);
+
+            for (let i = 0; i < maxRows; i++) {
+                const row = [];
+                cls.weeks.forEach(w => {
+                    const name = w.nonReciters[i] || '';
+                    row.push(name, name ? w.page : '');
+                });
+                rows.push(row);
+            }
+
+            const csv = '\uFEFF' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `تسميع_${cls.name.replace(/\s+/g, '_')}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            showToast(`تم تصدير ملف Excel (CSV) لـ ${cls.name}`, 'success');
+        }
+
+        function copyToClipboard(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+            } catch (e) {
+                console.error('تعذر النسخ:', e);
+            }
+            document.body.removeChild(ta);
+        }
+
+        // =====================================================================
+        // 9. أدوات الإشعارات والتأكيد والتهيئة الأمنية للنصوص
+        // =====================================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const styles = {
+                success: 'bg-navy-900 dark:bg-navy-800 text-white border-emerald-500',
+                warning: 'bg-amber-900 text-white border-amber-400',
+                error: 'bg-red-900 text-white border-red-400',
+                info: 'bg-navy-800 text-white border-gold-400'
+            };
+
+            const icons = {
+                success: 'check-circle-2',
+                warning: 'alert-circle',
+                error: 'x-circle',
+                info: 'info'
+            };
+
+            const iconColors = {
+                success: 'text-emerald-400',
+                warning: 'text-amber-300',
+                error: 'text-red-300',
+                info: 'text-gold-400'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl border-r-4 shadow-xl text-xs sm:text-sm font-semibold transform transition-all duration-300 translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type] || 'info'}" class="w-5 h-5 shrink-0 ${iconColors[type] || 'text-gold-400'}"></i>
+                <span>${escapeHtml(message)}</span>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function showConfirmModal(title, message, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-message').textContent = message;
+
+            const cancelBtn = document.getElementById('modal-cancel-btn');
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+
+            const close = () => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            };
+
+            cancelBtn.onclick = close;
+            confirmBtn.onclick = () => {
+                close();
+                onConfirm();
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function escapeJs(str) {
+            return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
